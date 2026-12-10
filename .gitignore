@@ -1,0 +1,45 @@
+# Python & Django
+Backend/env/
+venv/
+.venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+*.sqlite3
+*.sqlite3-journal
+Backend/db.sqlite3
+Backend/staticfiles/
+Backend/media/
+
+# Node / Next.js
+Fontend/node_modules/
+node_modules/
+Fontend/.next/
+Fontend/out/
+Fontend/tsconfig.tsbuildinfo
+.pnp
+.pnp.js
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment & Secrets (keep example templates)
+.env
+.env.*
+!.env.example
+!.env.local.example
+
+# Logs, OS & IDE
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
