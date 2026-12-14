@@ -13,7 +13,7 @@ import {
   type EffectivePortalRole,
 } from '@/lib/rbac';
 import { applyHttpOnlyAuthCookies } from '@/lib/serverAuth';
-import { extractSubdomainFromHost } from '@/lib/subdomain';
+import { extractSubdomainFromHost, getConfiguredRootDomain } from '@/lib/subdomain';
 
 const INTERNAL_API_BASE = (
   process.env.INTERNAL_API_URL ||
@@ -76,7 +76,8 @@ function buildRootOriginParts(request: NextRequest, hostHeader: string): {
     .trim();
   const protocol = protoHeader.endsWith(':') ? protoHeader : `${protoHeader}:`;
 
-  const [rawHostname = 'localhost', rawPort = ''] = hostHeader.trim().toLowerCase().split(':');
+  const [rawHostname = 'localhost', rawPort = ''] = hostHeader.split(',')[0].trim().toLowerCase().split(':');
+  const configuredRoot = getConfiguredRootDomain();
   let rootHostname = rawHostname === '127.0.0.1' ? 'localhost' : rawHostname;
   const sub = extractSubdomainFromHost(hostHeader);
   if (sub) {
@@ -85,6 +86,8 @@ function buildRootOriginParts(request: NextRequest, hostHeader: string): {
     } else if (rootHostname.startsWith(`${sub}.`)) {
       rootHostname = rootHostname.slice(sub.length + 1);
     }
+  } else if (configuredRoot && (rootHostname === configuredRoot || rootHostname === `www.${configuredRoot}`)) {
+    rootHostname = configuredRoot;
   }
   const portSuffix = rawPort ? `:${rawPort}` : '';
   return { protocol, rootHostWithPort: `${rootHostname}${portSuffix}` };

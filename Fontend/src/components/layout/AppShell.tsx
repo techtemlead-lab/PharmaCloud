@@ -700,7 +700,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </Badge>
               </div>
               <p className="mt-1 truncate text-[11px] text-purple-700 dark:text-purple-300">
-                {String(auth.user?.email || 'root@saaspharmacy.test')}
+                {String(auth.user?.email || '')}
               </p>
               <p className="mt-0.5 text-[10px] font-medium uppercase tracking-wider text-purple-500">
                 Global SaaS Control

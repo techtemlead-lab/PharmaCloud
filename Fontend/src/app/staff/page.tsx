@@ -65,7 +65,7 @@ export default function StaffPage() {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [password, setPassword] = useState('Staff@1234');
+  const [password, setPassword] = useState('');
   const [userType, setUserType] = useState<UserType>('PHARMACIST');
   const [specialty, setSpecialty] = useState('');
   const [qualification, setQualification] = useState('');

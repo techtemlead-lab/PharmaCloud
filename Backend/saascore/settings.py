@@ -16,6 +16,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from celery.schedules import crontab
+from core.domain_utils import normalize_primary_domain
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -60,6 +61,32 @@ CORS_ALLOW_LOCALHOST_SUBDOMAINS = os.environ.get(
     'CORS_ALLOW_LOCALHOST_SUBDOMAINS',
     str(DEBUG),
 ).lower() in ('1', 'true', 'yes')
+PRIMARY_DOMAIN = normalize_primary_domain(
+    os.environ.get('PRIMARY_DOMAIN', '') or os.environ.get('NEXT_PUBLIC_ROOT_DOMAIN', '')
+)
+CORS_ALLOW_PRIMARY_DOMAIN_SUBDOMAINS = os.environ.get(
+    'CORS_ALLOW_PRIMARY_DOMAIN_SUBDOMAINS',
+    'True',
+).lower() in ('1', 'true', 'yes')
+CORS_ALLOWED_ORIGIN_REGEXES = [
+    p.strip()
+    for p in os.environ.get('CORS_ALLOWED_ORIGIN_REGEXES', '').split(',')
+    if p.strip()
+]
+if PRIMARY_DOMAIN:
+    if '*' not in ALLOWED_HOSTS:
+        for _host in (PRIMARY_DOMAIN, f'.{PRIMARY_DOMAIN}'):
+            if _host not in ALLOWED_HOSTS:
+                ALLOWED_HOSTS.append(_host)
+    _csrf_schemes = ('http', 'https') if DEBUG else ('https',)
+    for _scheme in _csrf_schemes:
+        for _origin in (
+            f'{_scheme}://{PRIMARY_DOMAIN}',
+            f'{_scheme}://www.{PRIMARY_DOMAIN}',
+            f'{_scheme}://*.{PRIMARY_DOMAIN}',
+        ):
+            if _origin not in CSRF_TRUSTED_ORIGINS:
+                CSRF_TRUSTED_ORIGINS.append(_origin)
 TRUST_X_FORWARDED_FOR = os.environ.get('TRUST_X_FORWARDED_FOR', 'False').lower() in (
     '1',
     'true',

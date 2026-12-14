@@ -93,6 +93,11 @@ import type {
   VerificationStatus,
 } from '@/types/schema';
 
+const DEMO_FALLBACK_LOGIN_ENABLED =
+  process.env.NEXT_PUBLIC_ENABLE_DEMO_PRESETS === 'true' ||
+  (process.env.NODE_ENV !== 'production' &&
+    process.env.NEXT_PUBLIC_ENABLE_DEMO_PRESETS !== 'false');
+
 // In-memory demo store initialized from seed data, used automatically when the
 // backend API endpoint is offline or returns 404 during standalone frontend dev.
 const demoDb = {
@@ -455,83 +460,87 @@ export const pharmacyApi = createApi({
         method: 'POST',
         sameOrigin: true,
         data: body,
-        fallback: () => {
-          const email = body.email.trim().toLowerCase();
-          if (body.actor_type === 'SUPER_ADMIN') {
-            if (email === 'root@saaspharmacy.test' && body.password === 'Admin@1234') {
-              return {
-                access: `demo-access-admin-${Date.now()}`,
-                refresh: `demo-refresh-admin-${Date.now()}`,
-                actor_type: 'SUPER_ADMIN',
-                user: {
-                  id: 'sa-1',
-                  full_name: 'Platform Root Admin',
-                  email,
-                  role_level: 'SUPER_ADMIN',
-                },
-                tenant: null,
-                branch: null,
-                permissions: ['*'],
-                plan_features: [],
-              } satisfies AuthSessionPayload;
-            }
-            throw new Error('Invalid super admin credentials.');
-          }
-          if (body.actor_type === 'PATIENT') {
-            const pat = demoDb.patients.find((p) => p.phone === body.email.trim());
-            if (
-              (email === 'sadia.rahman@patient.test' || pat?.id === 'pat-sadia') &&
-              body.password === 'Patient@1234'
-            ) {
-              return {
-                access: `demo-access-patient-${Date.now()}`,
-                refresh: `demo-refresh-patient-${Date.now()}`,
-                actor_type: 'PATIENT',
-                user: { id: 'pa-1', phone: '+8801711000001', email: 'sadia.rahman@patient.test' },
-                tenant: null,
-                branch: null,
-                permissions: [],
-                plan_features: [],
-              } satisfies AuthSessionPayload;
-            }
-            throw new Error('Invalid patient credentials.');
-          }
-          const staff = demoDb.users.find(
-            (u) =>
-              u.email.toLowerCase() === email &&
-              (!body.tenant_slug ||
-                demoDb.tenants.find((t) => t.id === u.tenant)?.slug_subdomain === body.tenant_slug)
-          );
-          if (!staff || body.password !== 'Staff@1234') {
-            throw new Error('Invalid staff email or password.');
-          }
-          const tenant = demoDb.tenants.find((t) => t.id === staff.tenant) ?? null;
-          const branch = demoDb.branches.find((b) => b.id === staff.branch) ?? null;
-          const roleObj = demoDb.roles.find((r) => staff.roles.some((sr) => sr.id === r.id));
-          const perms =
-            staff.user_type === 'OWNER'
-              ? ['*']
-              : roleObj?.permissions.map((p) => p.permission_key) ?? [];
-          return {
-            access: `demo-access-staff-${Date.now()}`,
-            refresh: `demo-refresh-staff-${Date.now()}`,
-            actor_type: 'STAFF',
-            user: staff as unknown as Record<string, unknown>,
-            tenant: tenant
-              ? {
-                  id: tenant.id,
-                  pharmacy_name: tenant.pharmacy_name,
-                  slug_subdomain: tenant.slug_subdomain,
-                  account_status: tenant.account_status,
+        fallback: DEMO_FALLBACK_LOGIN_ENABLED
+          ? () => {
+              const email = body.email.trim().toLowerCase();
+              if (body.actor_type === 'SUPER_ADMIN') {
+                if (email === 'root@saaspharmacy.test' && body.password === 'Admin@1234') {
+                  return {
+                    access: `demo-access-admin-${Date.now()}`,
+                    refresh: `demo-refresh-admin-${Date.now()}`,
+                    actor_type: 'SUPER_ADMIN',
+                    user: {
+                      id: 'sa-1',
+                      full_name: 'Platform Root Admin',
+                      email,
+                      role_level: 'SUPER_ADMIN',
+                    },
+                    tenant: null,
+                    branch: null,
+                    permissions: ['*'],
+                    plan_features: [],
+                  } satisfies AuthSessionPayload;
                 }
-              : null,
-            branch: branch
-              ? { id: branch.id, branch_name: branch.branch_name, branch_code: branch.branch_code }
-              : null,
-            permissions: perms,
-            plan_features: ['pos_billing', 'rack_map', 'multi_branch', 'telemedicine', 'refill_reminders'],
-          } satisfies AuthSessionPayload;
-        },
+                throw new Error('Invalid super admin credentials.');
+              }
+              if (body.actor_type === 'PATIENT') {
+                const pat = demoDb.patients.find((p) => p.phone === body.email.trim());
+                if (
+                  (email === 'sadia.rahman@patient.test' || pat?.id === 'pat-sadia') &&
+                  body.password === 'Patient@1234'
+                ) {
+                  return {
+                    access: `demo-access-patient-${Date.now()}`,
+                    refresh: `demo-refresh-patient-${Date.now()}`,
+                    actor_type: 'PATIENT',
+                    user: { id: 'pa-1', phone: '+8801711000001', email: 'sadia.rahman@patient.test' },
+                    tenant: null,
+                    branch: null,
+                    permissions: [],
+                    plan_features: [],
+                  } satisfies AuthSessionPayload;
+                }
+                throw new Error('Invalid patient credentials.');
+              }
+              const staff = demoDb.users.find(
+                (u) =>
+                  u.email.toLowerCase() === email &&
+                  (!body.tenant_slug ||
+                    demoDb.tenants.find((t) => t.id === u.tenant)?.slug_subdomain === body.tenant_slug)
+              );
+              if (!staff || body.password !== 'Staff@1234') {
+                throw new Error('Invalid staff email or password.');
+              }
+              const tenant = demoDb.tenants.find((t) => t.id === staff.tenant) ?? null;
+              const branch = demoDb.branches.find((b) => b.id === staff.branch) ?? null;
+              const roleObj = demoDb.roles.find((r) => staff.roles.some((sr) => sr.id === r.id));
+              const perms =
+                staff.user_type === 'OWNER'
+                  ? ['*']
+                  : roleObj?.permissions.map((p) => p.permission_key) ?? [];
+              return {
+                access: `demo-access-staff-${Date.now()}`,
+                refresh: `demo-refresh-staff-${Date.now()}`,
+                actor_type: 'STAFF',
+                user: staff as unknown as Record<string, unknown>,
+                tenant: tenant
+                  ? {
+                      id: tenant.id,
+                      pharmacy_name: tenant.pharmacy_name,
+                      slug_subdomain: tenant.slug_subdomain,
+                      account_status: tenant.account_status,
+                    }
+                  : null,
+                branch: branch
+                  ? { id: branch.id, branch_name: branch.branch_name, branch_code: branch.branch_code }
+                  : null,
+                permissions: perms,
+                plan_features: ['pos_billing', 'rack_map', 'multi_branch', 'telemedicine', 'refill_reminders'],
+              } satisfies AuthSessionPayload;
+            }
+          : () => {
+              throw new Error('Authentication server is unreachable.');
+            },
       }),
     }),
 
@@ -2629,7 +2638,7 @@ export const pharmacyApi = createApi({
             account: {
               id: 'pa-1',
               phone: '+8801711000001',
-              email: 'sadia.rahman@patient.test',
+              email: 'patient@example.invalid',
               is_verified: true,
             },
             profiles,

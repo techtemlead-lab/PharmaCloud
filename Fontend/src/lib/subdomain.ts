@@ -1,12 +1,67 @@
-export const RESERVED_SUBDOMAINS = new Set(['www', 'app', 'api', 'admin', 'localhost']);
+export const RESERVED_SUBDOMAINS = new Set([
+  'www',
+  'app',
+  'api',
+  'admin',
+  'mail',
+  'static',
+  'media',
+  'localhost',
+  'backend',
+]);
+
+const IPV4_PATTERN = /^\d{1,3}(\.\d{1,3}){3}$/;
+
+export function normalizeHost(raw: string): string {
+  let value = (raw || '').trim();
+  if (!value) return '';
+  if (value.includes(',')) {
+    value = value.split(',')[0].trim();
+  }
+  if (value.includes('://')) {
+    try {
+      const parsed = new URL(value);
+      value = parsed.hostname || '';
+    } catch {
+      value = value.replace(/^[a-z]+:\/\//i, '');
+    }
+  }
+  value = value.split('/')[0].split('?')[0].split('#')[0].trim();
+  if (value.startsWith('[') && value.includes(']')) {
+    value = value.slice(1, value.indexOf(']'));
+  } else {
+    value = value.split(':')[0].trim();
+  }
+  return value.replace(/\.+$/, '').toLowerCase();
+}
+
+export function getConfiguredRootDomain(override?: string): string {
+  const raw =
+    override !== undefined
+      ? override
+      : process.env.NEXT_PUBLIC_ROOT_DOMAIN || process.env.PRIMARY_DOMAIN || '';
+  let host = normalizeHost(raw);
+  if (!host || host === 'localhost' || host === '127.0.0.1' || IPV4_PATTERN.test(host)) {
+    return '';
+  }
+  if (host.startsWith('www.')) {
+    host = host.slice(4);
+  }
+  return host;
+}
 
 /**
  * Extract the tenant subdomain slug from a Host header or URL host.
- * Supports `<slug>.localhost:3000` in local dev and `<slug>.domain.com` in production.
+ * Supports `<slug>.localhost:3000` in local dev and `<slug>.<NEXT_PUBLIC_ROOT_DOMAIN>` in production.
+ * When `NEXT_PUBLIC_ROOT_DOMAIN` (e.g. `pharma.techteamlead.com`) is set, the root domain itself
+ * and `www.<root>` cleanly return `null` rather than misparsing the first label as a tenant slug.
  */
-export function extractSubdomainFromHost(hostHeader: string): string | null {
-  const host = (hostHeader || '').split(':')[0].toLowerCase().trim();
-  if (!host || host === '127.0.0.1' || host === 'localhost') {
+export function extractSubdomainFromHost(
+  hostHeader: string,
+  rootDomainOverride?: string
+): string | null {
+  const host = normalizeHost(hostHeader);
+  if (!host || host === '127.0.0.1' || host === 'localhost' || host === 'backend' || IPV4_PATTERN.test(host)) {
     return null;
   }
 
@@ -14,6 +69,21 @@ export function extractSubdomainFromHost(hostHeader: string): string | null {
     const sub = host.slice(0, -'.localhost'.length);
     if (sub && !sub.includes('.') && !RESERVED_SUBDOMAINS.has(sub)) {
       return sub;
+    }
+    return null;
+  }
+
+  const configuredRoot = getConfiguredRootDomain(rootDomainOverride);
+  if (configuredRoot) {
+    if (host === configuredRoot || host === `www.${configuredRoot}`) {
+      return null;
+    }
+    const suffix = `.${configuredRoot}`;
+    if (host.endsWith(suffix)) {
+      const sub = host.slice(0, -suffix.length);
+      if (sub && !sub.includes('.') && !RESERVED_SUBDOMAINS.has(sub)) {
+        return sub;
+      }
     }
     return null;
   }
@@ -30,6 +100,12 @@ export function extractSubdomainFromHost(hostHeader: string): string | null {
 
 export function getRootHostInfo(): { protocol: string; rootHost: string; port: string } {
   const envRoot = (process.env.NEXT_PUBLIC_ROOT_DOMAIN || '').trim();
+  const normalizedConfiguredRoot = getConfiguredRootDomain();
+  const browserProtocol =
+    typeof window !== 'undefined' ? window.location.protocol || '' : '';
+  const browserPort =
+    typeof window !== 'undefined' ? window.location.port || '' : '';
+
   if (envRoot) {
     const hasProto = envRoot.startsWith('http://') || envRoot.startsWith('https://');
     try {
@@ -37,13 +113,16 @@ export function getRootHostInfo(): { protocol: string; rootHost: string; port: s
       const host = parsed.hostname.toLowerCase();
       const protocol = hasProto
         ? parsed.protocol
-        : host === 'localhost' || host.endsWith('.localhost') || host === '127.0.0.1'
-          ? 'http:'
-          : 'https:';
+        : browserProtocol ||
+          (host === 'localhost' || host.endsWith('.localhost') || host === '127.0.0.1'
+            ? 'http:'
+            : 'https:');
+      const finalHost =
+        host === '127.0.0.1' ? 'localhost' : normalizedConfiguredRoot || host;
       return {
         protocol,
-        rootHost: host === '127.0.0.1' ? 'localhost' : host,
-        port: parsed.port || '',
+        rootHost: finalHost,
+        port: parsed.port || browserPort || '',
       };
     } catch {
       // Fallback to browser/default detection below
@@ -51,14 +130,17 @@ export function getRootHostInfo(): { protocol: string; rootHost: string; port: s
   }
 
   if (typeof window !== 'undefined') {
-    const protocol = window.location.protocol || 'http:';
-    const port = window.location.port || '';
-    const hostname = (window.location.hostname || 'localhost').toLowerCase();
+    const protocol = browserProtocol || 'http:';
+    const port = browserPort;
+    const hostname = normalizeHost(window.location.hostname || 'localhost') || 'localhost';
     if (hostname === '127.0.0.1' || hostname === 'localhost' || hostname.endsWith('.localhost')) {
       return { protocol, rootHost: 'localhost', port };
     }
-    const parts = hostname.split('.').filter(Boolean);
-    const rootHost = parts.length >= 3 ? parts.slice(1).join('.') : hostname;
+    const activeSub = extractSubdomainFromHost(hostname);
+    const rootHost =
+      activeSub && hostname.startsWith(`${activeSub}.`)
+        ? hostname.slice(activeSub.length + 1)
+        : hostname;
     return { protocol, rootHost, port };
   }
 

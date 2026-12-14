@@ -1,8 +1,10 @@
+import sys
 from datetime import date, timedelta
 from decimal import Decimal
 
+from django.conf import settings
 from django.contrib.auth.hashers import make_password
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
@@ -79,6 +81,10 @@ ALL_MODELS = [
 ]
 
 
+def _is_test_runner() -> bool:
+    return 'test' in sys.argv or (bool(sys.argv) and 'pytest' in sys.argv[0])
+
+
 class Command(BaseCommand):
     help = 'Populate realistic, idempotent dummy data across all SaaS Pharmacy models.'
 
@@ -88,13 +94,32 @@ class Command(BaseCommand):
             action='store_true',
             help='Delete existing domain records before seeding dummy data.',
         )
+        parser.add_argument(
+            '--allow-in-production',
+            action='store_true',
+            help='Explicitly allow demo data seeding even when DEBUG=False.',
+        )
+        parser.add_argument(
+            '--include-dummy-admins',
+            action='store_true',
+            help='Allow creating dummy SuperAdmin accounts when DEBUG=False.',
+        )
 
     def handle(self, *args, **options):
+        if not settings.DEBUG and not _is_test_runner() and not options['allow_in_production']:
+            raise CommandError(
+                'Refusing to seed dummy data when DEBUG=False. Pass --allow-in-production only in staging/demo environments.'
+            )
+
+        include_dummy_admins = bool(
+            settings.DEBUG or _is_test_runner() or options['include_dummy_admins']
+        )
+
         with transaction.atomic():
             if options['clear']:
                 self._clear_all()
 
-            self._seed_all()
+            self._seed_all(include_dummy_admins=include_dummy_admins)
 
         self.stdout.write(self.style.SUCCESS('Dummy data seeded successfully:'))
         for model in ALL_MODELS:
@@ -139,29 +164,30 @@ class Command(BaseCommand):
         for model in deletion_order:
             model.objects.all().delete()
 
-    def _seed_all(self):
+    def _seed_all(self, include_dummy_admins: bool = True):
         today = timezone.localdate()
         now = timezone.now()
 
-        admin_password_hash = make_password('Admin@1234')
-        SuperAdmin.objects.get_or_create(
-            email='root@saaspharmacy.test',
-            defaults={
-                'full_name': 'Platform Root Admin',
-                'password_hash': admin_password_hash,
-                'role_level': SuperAdmin.RoleLevel.SUPER_ADMIN,
-                'is_active': True,
-            },
-        )
-        SuperAdmin.objects.get_or_create(
-            email='billing@saaspharmacy.test',
-            defaults={
-                'full_name': 'SaaS Billing Officer',
-                'password_hash': admin_password_hash,
-                'role_level': SuperAdmin.RoleLevel.BILLING_ADMIN,
-                'is_active': True,
-            },
-        )
+        if include_dummy_admins:
+            admin_password_hash = make_password('Admin@1234')
+            SuperAdmin.objects.get_or_create(
+                email='root@saaspharmacy.test',
+                defaults={
+                    'full_name': 'Platform Root Admin',
+                    'password_hash': admin_password_hash,
+                    'role_level': SuperAdmin.RoleLevel.SUPER_ADMIN,
+                    'is_active': True,
+                },
+            )
+            SuperAdmin.objects.get_or_create(
+                email='billing@saaspharmacy.test',
+                defaults={
+                    'full_name': 'SaaS Billing Officer',
+                    'password_hash': admin_password_hash,
+                    'role_level': SuperAdmin.RoleLevel.BILLING_ADMIN,
+                    'is_active': True,
+                },
+            )
 
         dhaka_care, _ = Tenant.objects.get_or_create(
             slug_subdomain='dhaka-care',

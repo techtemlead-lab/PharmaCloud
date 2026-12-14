@@ -1,26 +1,48 @@
+import re
 import urllib.parse
 
 from django.conf import settings
 from django.http import HttpResponse
 
+from core.domain_utils import (
+    extract_subdomain_from_host,
+    is_origin_allowed_for_primary_domain,
+)
 from tenants.models import Tenant
 
 
 def _is_origin_allowed(origin: str) -> bool:
     if not origin:
         return False
-    allowed = set(getattr(settings, 'CORS_ALLOWED_ORIGINS', []))
-    if origin in allowed:
+    normalized_origin = origin.strip().rstrip('/')
+    allowed = {o.strip().rstrip('/') for o in getattr(settings, 'CORS_ALLOWED_ORIGINS', []) if o}
+    if normalized_origin in allowed:
         return True
     if getattr(settings, 'DEBUG', False) or getattr(
         settings, 'CORS_ALLOW_LOCALHOST_SUBDOMAINS', False
     ):
-        parsed = urllib.parse.urlparse(origin)
+        parsed = urllib.parse.urlparse(normalized_origin)
         host = (parsed.hostname or '').lower()
         if parsed.scheme in ('http', 'https') and (
             host in ('localhost', '127.0.0.1') or host.endswith('.localhost')
         ):
             return True
+    if getattr(settings, 'CORS_ALLOW_PRIMARY_DOMAIN_SUBDOMAINS', True):
+        primary_domain = getattr(settings, 'PRIMARY_DOMAIN', '')
+        if primary_domain and is_origin_allowed_for_primary_domain(
+            normalized_origin,
+            primary_domain,
+            allow_http=bool(getattr(settings, 'DEBUG', False)),
+        ):
+            return True
+    for pattern in getattr(settings, 'CORS_ALLOWED_ORIGIN_REGEXES', []):
+        if not pattern:
+            continue
+        try:
+            if re.fullmatch(pattern, normalized_origin):
+                return True
+        except re.error:
+            continue
     return False
 
 
@@ -49,9 +71,7 @@ class SimpleCORSMiddleware:
 
 
 class SubdomainTenantMiddleware:
-    """Resolves custom tenant subdomain from X-Tenant-Slug header or HTTP_HOST (e.g., rosida.pharmacy.com)."""
-
-    RESERVED_HOSTS = {'localhost', '127.0.0.1', 'www', 'api'}
+    """Resolves custom tenant subdomain from X-Tenant-Slug header or root-domain-aware HTTP_HOST."""
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -60,12 +80,10 @@ class SubdomainTenantMiddleware:
         slug = (request.META.get('HTTP_X_TENANT_SLUG') or '').strip().lower()
 
         if not slug:
-            host = (request.META.get('HTTP_HOST') or '').split(':')[0].lower()
-            parts = [p for p in host.split('.') if p]
-            if len(parts) >= 3 and parts[0] not in self.RESERVED_HOSTS:
-                slug = parts[0]
-            elif len(parts) == 2 and parts[1] == 'localhost' and parts[0] not in self.RESERVED_HOSTS:
-                slug = parts[0]
+            raw_host = request.META.get('HTTP_HOST') or ''
+            if not raw_host and getattr(settings, 'TRUST_X_FORWARDED_FOR', False):
+                raw_host = request.META.get('HTTP_X_FORWARDED_HOST') or ''
+            slug = extract_subdomain_from_host(raw_host) or ''
 
         request.subdomain_slug = slug or None
         request.resolved_tenant = (

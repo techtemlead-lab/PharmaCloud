@@ -35,6 +35,11 @@ const loginSchema = z.object({
 
 type LoginFormValues = z.infer<typeof loginSchema>;
 
+const DEMO_PRESETS_ENABLED =
+  process.env.NEXT_PUBLIC_ENABLE_DEMO_PRESETS === 'true' ||
+  (process.env.NODE_ENV !== 'production' &&
+    process.env.NEXT_PUBLIC_ENABLE_DEMO_PRESETS !== 'false');
+
 const DEMO_PRESETS: {
   label: string;
   actor: AuthActorType;
@@ -42,56 +47,58 @@ const DEMO_PRESETS: {
   password: string;
   tenant_slug: string;
   badge: string;
-}[] = [
-  {
-    label: 'Owner (Tariq)',
-    actor: 'STAFF',
-    email: 'tariq@dhakacare.test',
-    password: 'Staff@1234',
-    tenant_slug: 'dhaka-care',
-    badge: 'OWNER',
-  },
-  {
-    label: 'Pharmacist (Farhana)',
-    actor: 'STAFF',
-    email: 'farhana@dhakacare.test',
-    password: 'Staff@1234',
-    tenant_slug: 'dhaka-care',
-    badge: 'PHARMACIST',
-  },
-  {
-    label: 'Cashier (Rafiq)',
-    actor: 'STAFF',
-    email: 'rafiq@dhakacare.test',
-    password: 'Staff@1234',
-    tenant_slug: 'dhaka-care',
-    badge: 'CASHIER',
-  },
-  {
-    label: 'Doctor (Karim)',
-    actor: 'STAFF',
-    email: 'dr.karim@dhakacare.test',
-    password: 'Staff@1234',
-    tenant_slug: 'dhaka-care',
-    badge: 'DOCTOR',
-  },
-  {
-    label: 'Super Admin',
-    actor: 'SUPER_ADMIN',
-    email: 'root@saaspharmacy.test',
-    password: 'Admin@1234',
-    tenant_slug: '',
-    badge: 'SAAS',
-  },
-  {
-    label: 'Patient (Sadia)',
-    actor: 'PATIENT',
-    email: 'sadia.rahman@patient.test',
-    password: 'Patient@1234',
-    tenant_slug: '',
-    badge: 'PATIENT',
-  },
-];
+}[] = DEMO_PRESETS_ENABLED
+  ? [
+      {
+        label: 'Owner (Tariq)',
+        actor: 'STAFF',
+        email: 'tariq@dhakacare.test',
+        password: 'Staff@1234',
+        tenant_slug: 'dhaka-care',
+        badge: 'OWNER',
+      },
+      {
+        label: 'Pharmacist (Farhana)',
+        actor: 'STAFF',
+        email: 'farhana@dhakacare.test',
+        password: 'Staff@1234',
+        tenant_slug: 'dhaka-care',
+        badge: 'PHARMACIST',
+      },
+      {
+        label: 'Cashier (Rafiq)',
+        actor: 'STAFF',
+        email: 'rafiq@dhakacare.test',
+        password: 'Staff@1234',
+        tenant_slug: 'dhaka-care',
+        badge: 'CASHIER',
+      },
+      {
+        label: 'Doctor (Karim)',
+        actor: 'STAFF',
+        email: 'dr.karim@dhakacare.test',
+        password: 'Staff@1234',
+        tenant_slug: 'dhaka-care',
+        badge: 'DOCTOR',
+      },
+      {
+        label: 'Super Admin',
+        actor: 'SUPER_ADMIN',
+        email: 'root@saaspharmacy.test',
+        password: 'Admin@1234',
+        tenant_slug: '',
+        badge: 'SAAS',
+      },
+      {
+        label: 'Patient (Sadia)',
+        actor: 'PATIENT',
+        email: 'sadia.rahman@patient.test',
+        password: 'Patient@1234',
+        tenant_slug: '',
+        badge: 'PATIENT',
+      },
+    ]
+  : [];
 
 function LoginContent() {
   const router = useRouter();
@@ -122,7 +129,7 @@ function LoginContent() {
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
     defaultValues:
-      portalParam === 'SUPER_ADMIN' || portalParam === 'PATIENT'
+      !DEMO_PRESETS_ENABLED || portalParam === 'SUPER_ADMIN' || portalParam === 'PATIENT'
         ? { email: '', password: '' }
         : {
             email: 'tariq@dhakacare.test',
@@ -449,7 +456,9 @@ function LoginContent() {
               aria-label="Sign in with Google"
               onClick={() =>
                 toast.info(
-                  'SSO sign-in uses workspace OAuth in production. Use email credentials or Quick Demo below.'
+                  DEMO_PRESETS_ENABLED
+                    ? 'SSO sign-in uses workspace OAuth in production. Use email credentials or Quick Demo below.'
+                    : 'SSO sign-in uses workspace OAuth in production. Please sign in with your email and password.'
                 )
               }
               className="flex h-10 cursor-pointer items-center justify-center rounded-lg bg-[#1c1c1e] transition-colors hover:bg-slate-800 dark:border dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800"
@@ -479,7 +488,9 @@ function LoginContent() {
               aria-label="Sign in with Facebook"
               onClick={() =>
                 toast.info(
-                  'SSO sign-in uses workspace OAuth in production. Use email credentials or Quick Demo below.'
+                  DEMO_PRESETS_ENABLED
+                    ? 'SSO sign-in uses workspace OAuth in production. Use email credentials or Quick Demo below.'
+                    : 'SSO sign-in uses workspace OAuth in production. Please sign in with your email and password.'
                 )
               }
               className="flex h-10 cursor-pointer items-center justify-center rounded-lg bg-[#1c1c1e] transition-colors hover:bg-slate-800 dark:border dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800"
@@ -498,7 +509,9 @@ function LoginContent() {
               aria-label="Sign in with Apple"
               onClick={() =>
                 toast.info(
-                  'SSO sign-in uses workspace OAuth in production. Use email credentials or Quick Demo below.'
+                  DEMO_PRESETS_ENABLED
+                    ? 'SSO sign-in uses workspace OAuth in production. Use email credentials or Quick Demo below.'
+                    : 'SSO sign-in uses workspace OAuth in production. Please sign in with your email and password.'
                 )
               }
               className="flex h-10 cursor-pointer items-center justify-center rounded-lg bg-[#1c1c1e] transition-colors hover:bg-slate-800 dark:border dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800"
@@ -529,58 +542,62 @@ function LoginContent() {
             </Link>
           </p>
 
-          {/* Discreet Collapsible Quick Demo Accounts */}
+          {/* Discreet Collapsible Quick Demo Accounts (disabled in production builds unless explicitly opted in) */}
           <div className="mt-5 border-t border-slate-100 pt-4 dark:border-slate-800/80">
-            <button
-              type="button"
-              onClick={() => setShowDemoPresets((prev) => !prev)}
-              aria-expanded={showDemoPresets}
-              className="flex w-full cursor-pointer items-center justify-center gap-1.5 text-xs font-medium text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
-            >
-              <KeyRound className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />
-              <span>Quick Demo Accounts ({visibleDemoPresets.length} roles)</span>
-              <ChevronDown
-                className={cn(
-                  'h-3.5 w-3.5 transition-transform duration-200',
-                  showDemoPresets ? 'rotate-180' : ''
-                )}
-              />
-            </button>
-
-            <AnimatePresence initial={false}>
-              {showDemoPresets && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  exit={{ opacity: 0, height: 0 }}
-                  transition={{ duration: 0.22, ease: 'easeOut' }}
-                  className="overflow-hidden"
+            {DEMO_PRESETS_ENABLED && visibleDemoPresets.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowDemoPresets((prev) => !prev)}
+                  aria-expanded={showDemoPresets}
+                  className="flex w-full cursor-pointer items-center justify-center gap-1.5 text-xs font-medium text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
                 >
-                  <div className="mt-3 grid grid-cols-2 gap-1.5">
-                    {visibleDemoPresets.map((preset) => (
-                      <button
-                        key={preset.email}
-                        type="button"
-                        onClick={() => {
-                          applyPreset(preset);
-                          toast.success(`Filled ${preset.label} credentials`);
-                        }}
-                        className="flex cursor-pointer items-center justify-between rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-left text-xs transition-colors hover:border-purple-400 hover:bg-purple-50/60 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-purple-500/60 dark:hover:bg-purple-950/30"
-                      >
-                        <span className="truncate font-medium text-slate-800 dark:text-slate-200">
-                          {preset.label}
-                        </span>
-                        <span className="ml-1 font-mono text-[10px] font-semibold text-purple-600 dark:text-purple-400">
-                          {preset.badge}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+                  <KeyRound className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />
+                  <span>Quick Demo Accounts ({visibleDemoPresets.length} roles)</span>
+                  <ChevronDown
+                    className={cn(
+                      'h-3.5 w-3.5 transition-transform duration-200',
+                      showDemoPresets ? 'rotate-180' : ''
+                    )}
+                  />
+                </button>
 
-            <div className="mt-3 text-center">
+                <AnimatePresence initial={false}>
+                  {showDemoPresets && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.22, ease: 'easeOut' }}
+                      className="overflow-hidden"
+                    >
+                      <div className="mt-3 grid grid-cols-2 gap-1.5">
+                        {visibleDemoPresets.map((preset) => (
+                          <button
+                            key={preset.email}
+                            type="button"
+                            onClick={() => {
+                              applyPreset(preset);
+                              toast.success(`Filled ${preset.label} credentials`);
+                            }}
+                            className="flex cursor-pointer items-center justify-between rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-left text-xs transition-colors hover:border-purple-400 hover:bg-purple-50/60 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-purple-500/60 dark:hover:bg-purple-950/30"
+                          >
+                            <span className="truncate font-medium text-slate-800 dark:text-slate-200">
+                              {preset.label}
+                            </span>
+                            <span className="ml-1 font-mono text-[10px] font-semibold text-purple-600 dark:text-purple-400">
+                              {preset.badge}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </>
+            )}
+
+            <div className={DEMO_PRESETS_ENABLED && visibleDemoPresets.length > 0 ? 'mt-3 text-center' : 'text-center'}>
               <Link
                 href="/"
                 className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 transition-colors hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-300"

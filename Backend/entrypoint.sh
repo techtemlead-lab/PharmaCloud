@@ -42,12 +42,16 @@ import django
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "saascore.settings")
 django.setup()
 
+from django.conf import settings
 from django.core.management import call_command
 from tenants.models import Tenant
 
-if Tenant.objects.count() == 0:
+allow_prod = os.environ.get("ALLOW_PROD_DEMO_SEED", "false").lower() == "true"
+if not settings.DEBUG and not allow_prod:
+    print("[security] Skipping SEED_DEMO_DATA because DEBUG is False and ALLOW_PROD_DEMO_SEED is not true.")
+elif Tenant.objects.count() == 0:
     print("Seeding initial PharmaCloud SaaS demo data...")
-    call_command("seed_dummy_data")
+    call_command("seed_dummy_data", allow_in_production=allow_prod)
 else:
     print("Database already populated; skipping demo seed.")
 PY

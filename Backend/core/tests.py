@@ -5289,6 +5289,124 @@ class AuthProductionHardeningTests(TestCase):
         self.assertFalse(self.staff.check_password('WrongPass@99'))
 
 
+class ProductionSecurityDomainCORSTests(TestCase):
+    def setUp(self):
+        self.pharma_root_tenant = Tenant.objects.create(
+            pharmacy_name='Collision Guard Pharmacy',
+            slug_subdomain='pharma',
+            owner_name='Collision Guard',
+            owner_email='guard@pharma.test',
+            owner_phone='+8801700000088',
+            account_status=Tenant.AccountStatus.ACTIVE,
+        )
+        self.dhaka_care = Tenant.objects.create(
+            pharmacy_name='Dhaka Care Pharmacy',
+            slug_subdomain='dhaka-care',
+            owner_name='Tariq Hasan',
+            owner_email='owner@dhakacare.test',
+            owner_phone='+8801700000089',
+            account_status=Tenant.AccountStatus.ACTIVE,
+        )
+
+    def test_extract_subdomain_is_root_domain_aware(self):
+        from core.domain_utils import extract_subdomain_from_host
+
+        root = 'pharma.techteamlead.com'
+        self.assertIsNone(extract_subdomain_from_host('pharma.techteamlead.com', root))
+        self.assertIsNone(extract_subdomain_from_host('https://pharma.techteamlead.com:443', root))
+        self.assertIsNone(extract_subdomain_from_host('www.pharma.techteamlead.com', root))
+        self.assertEqual(
+            extract_subdomain_from_host('dhaka-care.pharma.techteamlead.com', root),
+            'dhaka-care',
+        )
+        self.assertEqual(
+            extract_subdomain_from_host('dhaka-care.pharma.techteamlead.com:8000', root),
+            'dhaka-care',
+        )
+        self.assertIsNone(extract_subdomain_from_host('api.pharma.techteamlead.com', root))
+        self.assertIsNone(extract_subdomain_from_host('a.b.pharma.techteamlead.com', root))
+        self.assertEqual(extract_subdomain_from_host('dhaka-care.localhost:3000', root), 'dhaka-care')
+        self.assertIsNone(extract_subdomain_from_host('127.0.0.1:8000', root))
+
+    def test_subdomain_middleware_does_not_misread_root_domain_as_tenant(self):
+        from django.http import HttpResponse
+        from django.test import RequestFactory, override_settings
+
+        from core.middleware import SubdomainTenantMiddleware
+
+        rf = RequestFactory()
+        mw = SubdomainTenantMiddleware(lambda req: HttpResponse('ok'))
+
+        with override_settings(PRIMARY_DOMAIN='pharma.techteamlead.com'):
+            root_req = rf.get('/api/health/', HTTP_HOST='pharma.techteamlead.com')
+            mw(root_req)
+            self.assertIsNone(root_req.subdomain_slug)
+            self.assertIsNone(root_req.resolved_tenant)
+
+            tenant_req = rf.get('/api/health/', HTTP_HOST='dhaka-care.pharma.techteamlead.com')
+            mw(tenant_req)
+            self.assertEqual(tenant_req.subdomain_slug, 'dhaka-care')
+            self.assertEqual(tenant_req.resolved_tenant, self.dhaka_care)
+
+    def test_cors_middleware_supports_primary_domain_wildcards_and_regex_safely(self):
+        from django.http import HttpResponse
+        from django.test import RequestFactory, override_settings
+
+        from core.middleware import SimpleCORSMiddleware
+
+        rf = RequestFactory()
+        mw = SimpleCORSMiddleware(lambda req: HttpResponse('ok'))
+
+        with override_settings(
+            DEBUG=False,
+            PRIMARY_DOMAIN='pharma.techteamlead.com',
+            CORS_ALLOW_PRIMARY_DOMAIN_SUBDOMAINS=True,
+            CORS_ALLOW_LOCALHOST_SUBDOMAINS=False,
+            CORS_ALLOWED_ORIGINS=['https://custom.partner.com'],
+            CORS_ALLOWED_ORIGIN_REGEXES=[r'^https://[a-z0-9-]+\.preview\.techteamlead\.com$'],
+        ):
+            for ok_origin in (
+                'https://pharma.techteamlead.com',
+                'https://www.pharma.techteamlead.com',
+                'https://dhaka-care.pharma.techteamlead.com',
+                'https://branch-1.preview.techteamlead.com',
+                'https://custom.partner.com',
+            ):
+                res = mw(rf.options('/api/health/', HTTP_ORIGIN=ok_origin))
+                self.assertEqual(res.get('Access-Control-Allow-Origin'), ok_origin, ok_origin)
+                self.assertEqual(res.get('Access-Control-Allow-Credentials'), 'true', ok_origin)
+
+            for bad_origin in (
+                'http://dhaka-care.pharma.techteamlead.com',
+                'https://pharma.techteamlead.com.evil.com',
+                'https://evil-pharma.techteamlead.com',
+                'https://a.b.pharma.techteamlead.com',
+                'https://dhaka-care.localhost:3000',
+            ):
+                res = mw(rf.options('/api/health/', HTTP_ORIGIN=bad_origin))
+                self.assertIsNone(res.get('Access-Control-Allow-Origin'), bad_origin)
+
+    def test_seed_dummy_data_blocked_in_production_and_skips_dummy_superadmins(self):
+        from django.core.management.base import CommandError
+        from django.test import override_settings
+
+        with (
+            override_settings(DEBUG=False),
+            patch('core.management.commands.seed_dummy_data._is_test_runner', return_value=False),
+        ):
+            with self.assertRaises(CommandError):
+                call_command('seed_dummy_data', stdout=StringIO())
+
+            call_command('seed_dummy_data', allow_in_production=True, stdout=StringIO())
+            self.assertEqual(
+                SuperAdmin.objects.filter(
+                    email__in=['root@saaspharmacy.test', 'billing@saaspharmacy.test']
+                ).count(),
+                0,
+            )
+
+
+
 
 
 
