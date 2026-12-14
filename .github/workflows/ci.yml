@@ -133,6 +133,9 @@ jobs:
           POSTGRES_PASSWORD: ci_dummy_password
           SECRET_KEY: ci_dummy_secret_key
           INTERNAL_PROXY_SECRET: ci_dummy_internal_secret
+          DJANGO_SUPERUSER_USERNAME: ci_dummy_admin
+          DJANGO_SUPERUSER_EMAIL: ci_admin@example.com
+          DJANGO_SUPERUSER_PASSWORD: ci_dummy_admin_password
         run: |
           docker compose config -q
           docker compose -f docker-compose.prod.yml config -q
