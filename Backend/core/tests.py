@@ -1706,6 +1706,86 @@ class FullBlueprintFeaturesTests(APITestCase):
         self.assertEqual(erx_check.status_code, 200)
         self.assertEqual(erx_check.data['fulfillment_status'], 'FULFILLED')
 
+    def test_booking_slot_matches_availability_after_15min_appointment(self):
+        from datetime import datetime, time
+
+        pat_login = self._login('PATIENT', 'sadia.rahman@patient.test', 'Patient@1234', 'dhaka-care')
+        self.assertEqual(pat_login.status_code, 200, pat_login.data)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {pat_login.data['access']}")
+
+        overview = self.client.get('/api/patient-portal/overview/')
+        self.assertEqual(overview.status_code, 200, overview.data)
+        patient_id = overview.data['profiles'][0]['id']
+        doctor_id = overview.data['doctors'][0]['id']
+        patient_obj = Patient.objects.get(id=patient_id)
+        doctor_obj = User.objects.get(id=doctor_id)
+
+        # Choose a clean Monday at least 14 days out (avoids any seeded appointments)
+        target_date = timezone.localdate() + timedelta(days=14)
+        while target_date.weekday() != 0:
+            target_date += timedelta(days=1)
+
+        tz = timezone.get_current_timezone()
+        early_dt = timezone.make_aware(datetime.combine(target_date, time(9, 44)), tz)
+        TelemedicineAppointment.objects.create(
+            tenant=patient_obj.tenant,
+            patient=patient_obj,
+            doctor_user=doctor_obj,
+            scheduled_at=early_dt,
+            duration_minutes=15,
+            consultation_mode=TelemedicineAppointment.ConsultationMode.AUDIO,
+            booking_status=TelemedicineAppointment.BookingStatus.SCHEDULED,
+        )
+
+        avail_res = self.client.get(
+            f'/api/patient-portal/doctors/{doctor_id}/availability/?date={target_date.isoformat()}'
+        )
+        self.assertEqual(avail_res.status_code, 200, avail_res.data)
+        slot_10 = next(s for s in avail_res.data['slots'] if s['time'] == '10:00')
+        self.assertTrue(slot_10['is_free'])
+
+        # 09:44-09:59 does NOT overlap 10:00-10:20 -> booking must succeed
+        ok_res = self.client.post(
+            '/api/patient-portal/appointments/',
+            {
+                'patient': patient_id,
+                'doctor_user': doctor_id,
+                'scheduled_at': slot_10['iso'],
+                'duration_minutes': 20,
+                'consultation_mode': 'VIDEO',
+            },
+            format='json',
+        )
+        self.assertEqual(ok_res.status_code, 201, ok_res.data)
+
+        # Overlapping 09:50 (overlaps 09:44-09:59) and duplicate 10:00 must be rejected
+        overlap_dt = timezone.make_aware(datetime.combine(target_date, time(9, 50)), tz)
+        overlap_res = self.client.post(
+            '/api/patient-portal/appointments/',
+            {
+                'patient': patient_id,
+                'doctor_user': doctor_id,
+                'scheduled_at': overlap_dt.isoformat(),
+                'duration_minutes': 20,
+                'consultation_mode': 'VIDEO',
+            },
+            format='json',
+        )
+        self.assertEqual(overlap_res.status_code, 400)
+
+        dup_res = self.client.post(
+            '/api/patient-portal/appointments/',
+            {
+                'patient': patient_id,
+                'doctor_user': doctor_id,
+                'scheduled_at': slot_10['iso'],
+                'duration_minutes': 20,
+                'consultation_mode': 'VIDEO',
+            },
+            format='json',
+        )
+        self.assertEqual(dup_res.status_code, 400)
+
     def test_doctor_self_profile_and_schedule_update_ignores_role_escalation(self):
         doc_login = self._login('STAFF', 'dr.karim@dhakacare.test', 'Staff@1234', 'dhaka-care')
         self.assertEqual(doc_login.status_code, 200, doc_login.data)

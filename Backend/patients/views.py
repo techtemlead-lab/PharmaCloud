@@ -929,7 +929,9 @@ class PatientPortalAppointmentBookAPIView(TenantScopedAPIView):
         serializer.is_valid(raise_exception=True)
 
         req_dt = serializer.validated_data['scheduled_at']
-        conflict_exists = TelemedicineAppointment.objects.filter(
+        req_dur = max(15, int(serializer.validated_data.get('duration_minutes') or 20))
+        req_end = req_dt + timedelta(minutes=req_dur)
+        existing_slots = TelemedicineAppointment.objects.filter(
             doctor_user=doctor,
             booking_status__in=[
                 TelemedicineAppointment.BookingStatus.PENDING,
@@ -937,9 +939,14 @@ class PatientPortalAppointmentBookAPIView(TenantScopedAPIView):
                 TelemedicineAppointment.BookingStatus.CONFIRMED,
                 TelemedicineAppointment.BookingStatus.IN_PROGRESS,
             ],
-            scheduled_at__gt=req_dt - timedelta(minutes=20),
-            scheduled_at__lt=req_dt + timedelta(minutes=20),
-        ).exists()
+            scheduled_at__gte=req_dt - timedelta(hours=4),
+            scheduled_at__lt=req_end,
+        ).values_list('scheduled_at', 'duration_minutes')
+        conflict_exists = any(
+            booked_at < req_end
+            and (booked_at + timedelta(minutes=max(15, dur or 20))) > req_dt
+            for booked_at, dur in existing_slots
+        )
         if conflict_exists:
             raise ValidationError(
                 {'scheduled_at': 'This time slot is already booked. Please select another free slot.'}
