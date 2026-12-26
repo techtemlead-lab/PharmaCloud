@@ -10,6 +10,8 @@ export const RESERVED_SUBDOMAINS = new Set([
   'backend',
 ]);
 
+export const ROOT_DOMAIN_COOKIE_NAME = 'pharmacy_root_domain';
+
 const IPV4_PATTERN = /^\d{1,3}(\.\d{1,3}){3}$/;
 
 export function normalizeHost(raw: string): string {
@@ -35,12 +37,8 @@ export function normalizeHost(raw: string): string {
   return value.replace(/\.+$/, '').toLowerCase();
 }
 
-export function getConfiguredRootDomain(override?: string): string {
-  const raw =
-    override !== undefined
-      ? override
-      : process.env.NEXT_PUBLIC_ROOT_DOMAIN || process.env.PRIMARY_DOMAIN || '';
-  let host = normalizeHost(raw);
+function parseCandidateRootDomain(raw?: string): string {
+  let host = normalizeHost(raw || '');
   if (!host || host === 'localhost' || host === '127.0.0.1' || IPV4_PATTERN.test(host)) {
     return '';
   }
@@ -50,10 +48,49 @@ export function getConfiguredRootDomain(override?: string): string {
   return host;
 }
 
+function readRootDomainCookie(): string {
+  if (typeof document === 'undefined') return '';
+  const pairs = (document.cookie || '').split(';');
+  const prefix = `${ROOT_DOMAIN_COOKIE_NAME}=`;
+  for (const part of pairs) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      try {
+        return decodeURIComponent(trimmed.slice(prefix.length));
+      } catch {
+        return trimmed.slice(prefix.length);
+      }
+    }
+  }
+  return '';
+}
+
+export function getConfiguredRootDomain(override?: string): string {
+  if (override !== undefined) {
+    return parseCandidateRootDomain(override);
+  }
+
+  // Bracket notation prevents Next.js from statically inlining server runtime env vars
+  const candidates = [
+    typeof process !== 'undefined' ? process.env['PRIMARY_DOMAIN'] : '',
+    typeof process !== 'undefined' ? process.env['ROOT_DOMAIN'] : '',
+    readRootDomainCookie(),
+    process.env.NEXT_PUBLIC_ROOT_DOMAIN || '',
+  ];
+
+  for (const candidate of candidates) {
+    const parsed = parseCandidateRootDomain(candidate);
+    if (parsed) {
+      return parsed;
+    }
+  }
+  return '';
+}
+
 /**
  * Extract the tenant subdomain slug from a Host header or URL host.
- * Supports `<slug>.localhost:3000` in local dev and `<slug>.<NEXT_PUBLIC_ROOT_DOMAIN>` in production.
- * When `NEXT_PUBLIC_ROOT_DOMAIN` (e.g. `pharma.techteamlead.com`) is set, the root domain itself
+ * Supports `<slug>.localhost:3000` in local dev and `<slug>.<rootDomain>` in production.
+ * When a root domain (e.g. `pharma.techteamlead.com`) is configured, the root domain itself
  * and `www.<root>` cleanly return `null` rather than misparsing the first label as a tenant slug.
  */
 export function extractSubdomainFromHost(
@@ -106,6 +143,25 @@ export function getRootHostInfo(): { protocol: string; rootHost: string; port: s
   const browserPort =
     typeof window !== 'undefined' ? window.location.port || '' : '';
 
+  if (normalizedConfiguredRoot) {
+    let parsedProto = '';
+    let parsedPort = '';
+    if (envRoot && (envRoot.startsWith('http://') || envRoot.startsWith('https://'))) {
+      try {
+        const parsed = new URL(envRoot);
+        parsedProto = parsed.protocol;
+        parsedPort = parsed.port || '';
+      } catch {
+        // ignore invalid URL
+      }
+    }
+    return {
+      protocol: browserProtocol || parsedProto || 'https:',
+      rootHost: normalizedConfiguredRoot,
+      port: browserPort || parsedPort,
+    };
+  }
+
   if (envRoot) {
     const hasProto = envRoot.startsWith('http://') || envRoot.startsWith('https://');
     try {
@@ -117,11 +173,9 @@ export function getRootHostInfo(): { protocol: string; rootHost: string; port: s
           (host === 'localhost' || host.endsWith('.localhost') || host === '127.0.0.1'
             ? 'http:'
             : 'https:');
-      const finalHost =
-        host === '127.0.0.1' ? 'localhost' : normalizedConfiguredRoot || host;
       return {
         protocol,
-        rootHost: finalHost,
+        rootHost: host === '127.0.0.1' ? 'localhost' : host,
         port: parsed.port || browserPort || '',
       };
     } catch {

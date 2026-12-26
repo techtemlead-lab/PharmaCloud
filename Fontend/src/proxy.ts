@@ -13,7 +13,11 @@ import {
   type EffectivePortalRole,
 } from '@/lib/rbac';
 import { applyHttpOnlyAuthCookies } from '@/lib/serverAuth';
-import { extractSubdomainFromHost, getConfiguredRootDomain } from '@/lib/subdomain';
+import {
+  extractSubdomainFromHost,
+  getConfiguredRootDomain,
+  ROOT_DOMAIN_COOKIE_NAME,
+} from '@/lib/subdomain';
 
 const INTERNAL_API_BASE = (
   process.env.INTERNAL_API_URL ||
@@ -47,6 +51,32 @@ function applyNoStoreHeaders(resp: NextResponse): NextResponse {
   resp.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
   resp.headers.set('Pragma', 'no-cache');
   resp.headers.set('Vary', 'Cookie');
+  return resp;
+}
+
+function attachRootDomainCookie(
+  resp: NextResponse,
+  request: NextRequest,
+  rootDomain: string
+): NextResponse {
+  if (!rootDomain) return resp;
+  if (request.cookies.get(ROOT_DOMAIN_COOKIE_NAME)?.value === rootDomain) {
+    return resp;
+  }
+  const forwardedProto = (
+    request.headers.get('x-forwarded-proto') ||
+    request.nextUrl.protocol.replace(':', '') ||
+    'http'
+  )
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  resp.cookies.set(ROOT_DOMAIN_COOKIE_NAME, rootDomain, {
+    path: '/',
+    sameSite: 'lax',
+    httpOnly: false,
+    secure: forwardedProto === 'https',
+  });
   return resp;
 }
 
@@ -182,6 +212,7 @@ function resolveVerifiedRoleFromMe(mePayload: MePayload): EffectivePortalRole | 
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const hostHeader = request.headers.get('x-forwarded-host') || request.headers.get('host') || '';
+  const configuredRoot = getConfiguredRootDomain();
   const subdomain = extractSubdomainFromHost(hostHeader);
   const pathStorefrontMatch = pathname.match(/^\/t\/([a-z0-9-]+)(?:\/(.*))?$/i);
 
@@ -202,7 +233,11 @@ export async function proxy(request: NextRequest) {
     if (pathname === '/') {
       const rewriteUrl = request.nextUrl.clone();
       rewriteUrl.pathname = `/storefront/${subdomain}`;
-      return NextResponse.rewrite(rewriteUrl, { request: { headers: requestHeaders } });
+      return attachRootDomainCookie(
+        NextResponse.rewrite(rewriteUrl, { request: { headers: requestHeaders } }),
+        request,
+        configuredRoot
+      );
     }
 
     if (
@@ -215,13 +250,21 @@ export async function proxy(request: NextRequest) {
     ) {
       const rewriteUrl = request.nextUrl.clone();
       rewriteUrl.pathname = `/storefront/${subdomain}${pathname}`;
-      return NextResponse.rewrite(rewriteUrl, { request: { headers: requestHeaders } });
+      return attachRootDomainCookie(
+        NextResponse.rewrite(rewriteUrl, { request: { headers: requestHeaders } }),
+        request,
+        configuredRoot
+      );
     }
 
     if (pathname === '/register' || pathname === '/signup') {
       const rewriteUrl = request.nextUrl.clone();
       rewriteUrl.pathname = `/storefront/${subdomain}/register`;
-      return NextResponse.rewrite(rewriteUrl, { request: { headers: requestHeaders } });
+      return attachRootDomainCookie(
+        NextResponse.rewrite(rewriteUrl, { request: { headers: requestHeaders } }),
+        request,
+        configuredRoot
+      );
     }
   }
 
@@ -399,10 +442,14 @@ export async function proxy(request: NextRequest) {
     if (cookieToPersist || rotatedRefreshToken) {
       applyHttpOnlyAuthCookies(passResp, request, cookieToPersist, rotatedRefreshToken);
     }
-    return passResp;
+    return attachRootDomainCookie(passResp, request, configuredRoot);
   }
 
-  return NextResponse.next({ request: { headers: requestHeaders } });
+  return attachRootDomainCookie(
+    NextResponse.next({ request: { headers: requestHeaders } }),
+    request,
+    configuredRoot
+  );
 }
 
 export const config = {
